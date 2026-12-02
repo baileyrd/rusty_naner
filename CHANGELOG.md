@@ -1,4 +1,10 @@
 ## [Unreleased]
+### Changed
+- Refreshed vendor fallback pins to the latest upstream releases.
+
+### Fixed
+- The Node.js resolver no longer treats a pre-release (such as
+  `v27.0.0-alpha`) as the latest version.
 
 ## [0.9.36] - 2026-10-07
 ### Changed

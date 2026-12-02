@@ -11,15 +11,15 @@
       "repo": "obsidianmd/obsidian-releases",
       "assetPattern": "Obsidian-*.exe",
       "fallback": {
-        "version": "v1.13.7",
-        "url": "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.13.7/Obsidian-1.13.7.exe",
-        "fileName": "Obsidian-1.13.7.exe",
+        "version": "v1.15.1",
+        "url": "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/Obsidian-1.15.1.exe",
+        "fileName": "Obsidian-1.15.1.exe",
         "size": "~316"
       }
     },
     "checksum": {
       "algorithm": "SHA256",
-      "value": "f233dc24896b3f2d5f9e4b01111181a561d0760b2105f0a474024c5f3143a9bc",
+      "value": "218c7d30acc065355ce94719dd996d5e2a2347cde3811ea5dc29380583f02b58",
       "required": true
     },
     "installType": "installer",

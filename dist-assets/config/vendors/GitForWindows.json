@@ -15,9 +15,9 @@
       "repo": "git-for-windows/git",
       "assetPattern": "PortableGit-*-64-bit.7z.exe",
       "fallback": {
-        "version": "v2.55.0.windows.4",
-        "url": "https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.4/PortableGit-2.55.0.4-64-bit.7z.exe",
-        "fileName": "PortableGit-2.55.0.4-64-bit.7z.exe",
+        "version": "v2.56.1.windows.2",
+        "url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe",
+        "fileName": "PortableGit-2.56.1.2-64-bit.7z.exe",
         "size": "~60"
       }
     },

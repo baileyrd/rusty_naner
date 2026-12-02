@@ -11,15 +11,15 @@
       "repo": "containers/podman",
       "assetPattern": "podman-installer-windows-amd64.msi",
       "fallback": {
-        "version": "v6.1.0",
-        "url": "https://github.com/podman-container-tools/podman/releases/download/v6.1.0/podman-installer-windows-amd64.msi",
+        "version": "v6.2.1",
+        "url": "https://github.com/podman-container-tools/podman/releases/download/v6.2.1/podman-installer-windows-amd64.msi",
         "fileName": "podman-installer-windows-amd64.msi",
         "size": "~27"
       }
     },
     "checksum": {
       "algorithm": "SHA256",
-      "value": "1958aac22abb3a9cf7b52626c71ba1a26015c323f0b5fa74671e303b22b043d3",
+      "value": "f53a29fccb6ff1ae999c293c20f340bdc13f7dfb1e6359fe7e67e7d2da5fa23c",
       "required": true
     },
     "postInstallFunction": "Podman.PostInstall"
