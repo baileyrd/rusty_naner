@@ -1179,10 +1179,13 @@ impl<'a> UnifiedVendorInstaller<'a> {
             return Ok(None);
         }
         let releases: Vec<NodeRelease> = serde_json::from_str(&body).map_err(|e| e.to_string())?;
+        // The index includes pre-releases (`v27.0.0-alpha.…`), marked only by
+        // the semver `-` suffix.
         let latest = releases.iter().find(|r| {
-            r.files
-                .as_ref()
-                .is_some_and(|f| f.iter().any(|x| x == "win-x64-zip"))
+            r.version.as_ref().is_some_and(|v| !v.contains('-'))
+                && r.files
+                    .as_ref()
+                    .is_some_and(|f| f.iter().any(|x| x == "win-x64-zip"))
         });
         let Some(version) = latest.and_then(|r| r.version.clone()) else {
             return Ok(None);
@@ -2787,6 +2790,30 @@ mod tests {
               "browser_download_url": "https://gh.example/PowerShell-7.5.0-win-x64.zip" }
         ]
     }"#;
+
+    /// nodejs.org lists newest first and includes pre-releases; the resolver
+    /// must not offer one as "latest".
+    #[test]
+    fn nodejs_skips_prereleases() {
+        let mut http = StubHttp::default();
+        http.text.insert(
+            "https://nodejs.org/dist/index.json".into(),
+            (
+                200,
+                r#"[
+                    {"version":"v27.0.0-alpha.0.2.0","files":["win-x64-zip"]},
+                    {"version":"v26.11.0","files":["win-x64-zip"]}
+                ]"#
+                .into(),
+            ),
+        );
+
+        let installer = UnifiedVendorInstaller::new(Path::new("/nonexistent"), Vec::new(), &http);
+        let info = installer.fetch_nodejs().unwrap().unwrap();
+
+        assert_eq!(info.version.as_deref(), Some("v26.11.0"));
+        assert_eq!(info.file_name, "node-v26.11.0-win-x64.zip");
+    }
 
     /// End-to-end proof that a resolver-supplied digest is enforced: same
     /// vendor and same bytes, only the sidecar digest differs.

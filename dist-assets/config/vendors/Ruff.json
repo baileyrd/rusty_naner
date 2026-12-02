@@ -14,8 +14,8 @@
       "repo": "astral-sh/ruff",
       "assetPattern": "ruff-x86_64-pc-windows-msvc.zip",
       "fallback": {
-        "version": "0.16.4",
-        "url": "https://github.com/astral-sh/ruff/releases/download/0.16.4/ruff-x86_64-pc-windows-msvc.zip",
+        "version": "0.17.6",
+        "url": "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-pc-windows-msvc.zip",
         "fileName": "ruff-x86_64-pc-windows-msvc.zip",
         "size": "~10"
       }

@@ -16,9 +16,9 @@
       "repo": "PowerShell/PowerShell",
       "assetPattern": "*win-x64.zip",
       "fallback": {
-        "version": "v7.6.5",
-        "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.5/PowerShell-7.6.5-win-x64.zip",
-        "fileName": "PowerShell-7.6.5-win-x64.zip",
+        "version": "v7.7.0",
+        "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.7.0/PowerShell-7.7.0-win-x64.zip",
+        "fileName": "PowerShell-7.7.0-win-x64.zip",
         "size": "~100"
       }
     },

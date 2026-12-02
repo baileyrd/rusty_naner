@@ -11,15 +11,15 @@
       "repo": "stablyai/orca",
       "assetPattern": "orca-windows-setup.exe",
       "fallback": {
-        "version": "v1.4.251",
-        "url": "https://github.com/stablyai/orca/releases/download/v1.4.251/orca-windows-setup.exe",
+        "version": "v1.4.287",
+        "url": "https://github.com/stablyai/orca/releases/download/v1.4.287/orca-windows-setup.exe",
         "fileName": "orca-windows-setup.exe",
         "size": "~210"
       }
     },
     "checksum": {
       "algorithm": "SHA256",
-      "value": "e1bf85addf3b9e16d32c3d3985334c188082c7472b88e14c1137c470a06dbb1a",
+      "value": "b9935a0f646a3e9ca6ccaaaa9b5f4d4aeb17f1d0ba0c0f76705e438a5a9dda9d",
       "required": true
     },
     "installType": "installer",
