@@ -136,6 +136,11 @@ pub struct VendorDefinition {
     /// placed under in the vendor directory (`oh-my-posh.exe`), so the
     /// command users type doesn't have to be the upstream artifact name.
     pub binary_name: Option<String>,
+    /// For `.exe` installers: when the installer cannot run because it needs
+    /// administrator rights, unpack its files with 7-Zip into the vendor
+    /// folder instead. On by default; off for an installer whose output only
+    /// works when the installer itself ran (Anaconda's bakes its prefix in).
+    pub extract_on_elevation: bool,
 }
 
 impl Default for VendorDefinition {
@@ -169,6 +174,7 @@ impl Default for VendorDefinition {
             provides: Vec::new(),
             package_name: None,
             binary_name: None,
+            extract_on_elevation: true,
         }
     }
 }

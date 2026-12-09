@@ -53,6 +53,8 @@ struct VendorJsonEntry {
     provides: Option<Vec<String>>,
     #[serde(rename = "binaryName", alias = "binaryname")]
     binary_name: Option<String>,
+    #[serde(rename = "extractOnElevation", alias = "extractonelevation")]
+    extract_on_elevation: Option<bool>,
 }
 
 impl Default for VendorJsonEntry {
@@ -74,6 +76,7 @@ impl Default for VendorJsonEntry {
             checksum_source: None,
             provides: None,
             binary_name: None,
+            extract_on_elevation: None,
         }
     }
 }
@@ -355,6 +358,7 @@ fn convert(vendors: crate::collections::OrderedMap<VendorJsonEntry>) -> Vec<Vend
             environment_variables: entry.environment_variables.unwrap_or_default(),
             provides: entry.provides.unwrap_or_default(),
             binary_name: entry.binary_name,
+            extract_on_elevation: entry.extract_on_elevation.unwrap_or(true),
             // B2 fixed: an optional checksum object flows to the verifier.
             checksum: entry.checksum.and_then(|c| {
                 let value = c.value.unwrap_or_default();

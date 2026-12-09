@@ -265,6 +265,7 @@ impl<'a> UnifiedVendorInstaller<'a> {
                 Some(&seven_zip),
                 vendor.installer_args.as_deref(),
                 &self.naner_root,
+                vendor.extract_on_elevation,
             )
         };
 

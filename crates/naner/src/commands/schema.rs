@@ -154,6 +154,7 @@ fn vendors_schema_value() -> serde_json::Value {
                                 },
                                 "installType": { "type": "string", "enum": ["archive", "installer", "binary"] },
                                 "binaryName": { "type": "string" },
+                                "extractOnElevation": { "type": "boolean" },
                                 "installerArgs": {
                                     "type": "array",
                                     "items": { "type": "string" }
