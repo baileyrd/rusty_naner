@@ -15,6 +15,11 @@ use crate::logger;
 
 /// Extract an archive to a directory, mirroring
 /// `ArchiveExtractorService.ExtractArchive`.
+///
+/// `elevation_fallback`: when an `.exe` installer cannot run because it needs
+/// administrator rights, unpack its files with 7-Zip into `target_dir` instead
+/// (see [`extract_installer_payload`]). Off for installers whose output only
+/// works when the installer itself ran.
 pub fn extract_archive(
     archive_path: &Path,
     target_dir: &Path,
@@ -22,6 +27,7 @@ pub fn extract_archive(
     seven_zip_path: Option<&Path>,
     installer_args: Option<&[String]>,
     naner_root: &Path,
+    elevation_fallback: bool,
 ) -> bool {
     if !archive_path.is_file() {
         logger::failure(&format!(
@@ -47,6 +53,7 @@ pub fn extract_archive(
             vendor_name,
             installer_args,
             naner_root,
+            elevation_fallback.then_some(seven_zip_path).flatten(),
         )
     } else {
         let extension = archive_path
@@ -277,6 +284,15 @@ fn run_7z(seven_zip: &Path, archive: &Path, out_dir: &Path, operation: &str) -> 
                 "    Failed to {operation} (exit code {})",
                 out.status.code().unwrap_or(-1)
             ));
+            // 7-Zip says why on stderr (or, for a few errors, stdout).
+            let text = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&out.stderr),
+                String::from_utf8_lossy(&out.stdout)
+            );
+            for line in text.lines().filter(|l| !l.trim().is_empty()).take(4) {
+                logger::debug(&format!("    7-Zip: {}", line.trim()), false);
+            }
             false
         }
         Err(_) => {
@@ -429,6 +445,7 @@ fn run_exe_installer(
     vendor_name: &str,
     installer_args: Option<&[String]>,
     naner_root: &Path,
+    elevation_fallback: Option<&Path>,
 ) -> bool {
     let arguments =
         build_installer_arguments(installer_path, target_dir, vendor_name, installer_args);
@@ -490,9 +507,11 @@ fn run_exe_installer(
     let start_menu_before = os_registration::start_menu_entries();
     let run_started = std::time::SystemTime::now();
 
-    let result = match command.output() {
+    let mut needs_elevation = false;
+    let mut result = match command.output() {
         Ok(out) if out.status.success() => true,
         Ok(out) => {
+            needs_elevation = out.status.code() == Some(ERROR_CANCELLED);
             logger::failure(&format!(
                 "    Installer exited with code {}",
                 out.status.code().unwrap_or(-1)
@@ -500,6 +519,7 @@ fn run_exe_installer(
             false
         }
         Err(e) => {
+            needs_elevation = is_elevation_failure(&e);
             logger::failure(&format!("    Installer execution failed: {e}"));
             false
         }
@@ -541,7 +561,196 @@ fn run_exe_installer(
         }
     }
 
+    if !result && needs_elevation {
+        match elevation_fallback {
+            Some(seven_zip) if seven_zip.is_file() => {
+                logger::warning(
+                    "    The installer needs administrator rights; unpacking its files \
+                     into the vendor folder instead...",
+                );
+                result = extract_installer_payload(installer_path, target_dir, seven_zip);
+            }
+            _ => logger::info(
+                "    The installer needs administrator rights. Run naner from an elevated \
+                 console, or install 7-Zip so its files can be unpacked without one.",
+            ),
+        }
+    }
+
     result
+}
+
+/// `ERROR_ACCESS_DENIED`, `ERROR_ELEVATION_REQUIRED` and `ERROR_CANCELLED`:
+/// what starting an installer reports when it needs administrator rights and
+/// this process has none, or the prompt for them was dismissed.
+const ERROR_ACCESS_DENIED: i32 = 5;
+const ERROR_ELEVATION_REQUIRED: i32 = 740;
+const ERROR_CANCELLED: i32 = 1223;
+
+fn is_elevation_failure(e: &std::io::Error) -> bool {
+    matches!(
+        e.raw_os_error(),
+        Some(ERROR_ACCESS_DENIED | ERROR_ELEVATION_REQUIRED | ERROR_CANCELLED)
+    )
+}
+
+/// Put an installer's application files into `target_dir` without running it,
+/// for when running it would need UAC.
+///
+/// Most installers are an archive with a stub on the front, so 7-Zip opens
+/// them. The shapes seen in the vendor set, which the layout step below
+/// handles:
+/// - electron-builder NSIS (Obsidian, Orca, Paper, Antigravity): the app is a
+///   nested `$PLUGINSDIR\app-64.7z`;
+/// - a 7z self-extractor wrapping a `core\` directory (Zen);
+/// - a plain NSIS archive whose files sit at the top level.
+///
+/// Inno Setup installers (Zed, TickTick, HiFile) are not an archive 7-Zip can
+/// open, so they fail here and the vendor still needs an elevated install.
+///
+/// This is unpacking, not installing: no shortcuts, registry entries,
+/// services or file associations are created. `target_dir` is left empty or
+/// absent when it fails.
+fn extract_installer_payload(installer: &Path, target_dir: &Path, seven_zip: &Path) -> bool {
+    // A failed installer run can leave a partial tree; start clean.
+    let _ = std::fs::remove_dir_all(target_dir);
+
+    let scratch = match (target_dir.parent(), target_dir.file_name()) {
+        (Some(parent), Some(name)) => {
+            parent.join(format!(".{}.installer-extract", name.to_string_lossy()))
+        }
+        _ => return false,
+    };
+    let _ = std::fs::remove_dir_all(&scratch);
+    if std::fs::create_dir_all(&scratch).is_err() {
+        return false;
+    }
+
+    let ok = if run_7z(seven_zip, installer, &scratch, "open the installer") {
+        let placed = place_installer_payload(&scratch, target_dir, |archive, dest| {
+            run_7z(seven_zip, archive, dest, "unpack the app payload")
+        });
+        if !placed {
+            logger::failure(
+                "    No application files found inside the installer (an Inno Setup installer \
+                 cannot be unpacked; it has to be run, which needs administrator rights here)",
+            );
+        }
+        placed
+    } else {
+        logger::failure(
+            "    7-Zip cannot open this installer (an Inno Setup installer has to be run, \
+             so it needs administrator rights here)",
+        );
+        false
+    };
+
+    let _ = std::fs::remove_dir_all(&scratch);
+    if !ok {
+        let _ = std::fs::remove_dir_all(target_dir);
+    }
+    ok
+}
+
+/// The layout step of [`extract_installer_payload`]: move the application
+/// files out of `scratch` (what 7-Zip made of the installer) into `target`.
+/// `unpack` extracts a nested archive: `(archive, destination)`.
+fn place_installer_payload(
+    scratch: &Path,
+    target: &Path,
+    unpack: impl Fn(&Path, &Path) -> bool,
+) -> bool {
+    if std::fs::create_dir_all(target).is_err() {
+        return false;
+    }
+
+    // electron-builder NSIS: the app is `app-64.7z` (the x64 build; the
+    // installer also carries 32-bit and arm64 ones).
+    let nested = scratch.join("$PLUGINSDIR").join("app-64.7z");
+    if nested.is_file() {
+        return unpack(&nested, target) && contains_executable(target);
+    }
+
+    // Mozilla-style: the whole app lives under `core\` (Zen). One rename of
+    // the directory, which needs the destination not to exist yet.
+    let core = scratch.join("core");
+    if core.is_dir() {
+        let _ = std::fs::remove_dir(target);
+        return move_path(&core, target) && contains_executable(target);
+    }
+
+    // Plain NSIS: top-level files, minus the installer's own scaffolding.
+    let Ok(entries) = std::fs::read_dir(scratch) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        // `$PLUGINSDIR`, `$R0` (the uninstaller) and `[NSIS].nsi` are the
+        // installer's own, not the application's.
+        if name.starts_with('$') || name.starts_with('[') {
+            continue;
+        }
+        if !move_path(&entry.path(), &target.join(&name)) {
+            return false;
+        }
+    }
+    contains_executable(target)
+}
+
+/// Rename `from` to `to`, waiting out the transient "access denied" Windows
+/// gives while Defender and the search indexer are still scanning files that
+/// 7-Zip has just written (a 450 MB browser tree lost this race on every
+/// try), then copying as a last resort.
+fn move_path(from: &Path, to: &Path) -> bool {
+    const DELAYS_SECS: [u64; 6] = [1, 2, 4, 8, 15, 30];
+    for delay in DELAYS_SECS {
+        if std::fs::rename(from, to).is_ok() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_secs(delay));
+    }
+    if std::fs::rename(from, to).is_ok() {
+        return true;
+    }
+    logger::debug("    Rename kept failing; copying the files instead", false);
+    copy_recursive(from, to).is_ok() && {
+        let _ = if from.is_dir() {
+            std::fs::remove_dir_all(from)
+        } else {
+            std::fs::remove_file(from)
+        };
+        true
+    }
+}
+
+fn copy_recursive(from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.is_dir() {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_recursive(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
+/// Whether `dir` holds an `.exe` anywhere in its tree -- the check that what
+/// was unpacked is an application and not an empty shell.
+fn contains_executable(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let path = e.path();
+        if path.is_dir() {
+            contains_executable(&path)
+        } else {
+            path.extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("exe"))
+        }
+    })
 }
 
 /// `.lnk` files making up a Start Menu entry: the entry itself, or every one
@@ -1015,7 +1224,8 @@ mod tests {
             "Tool",
             None,
             None,
-            out.path()
+            out.path(),
+            false
         ));
         // Flattened: contents of tool-1.0/ hoisted into tool/.
         assert!(target.join("bin/tool.exe").is_file());
@@ -1034,7 +1244,8 @@ mod tests {
             "Multi",
             None,
             None,
-            out.path()
+            out.path(),
+            false
         ));
         assert!(target.join("a.txt").is_file());
         assert!(target.join("b/b.txt").is_file());
@@ -1069,7 +1280,8 @@ mod tests {
             "Pkg",
             None,
             None,
-            dir.path()
+            dir.path(),
+            false
         ));
         // Single root "pkg/" flattened away.
         assert!(target.join("hello.txt").is_file());
@@ -1085,7 +1297,8 @@ mod tests {
             "X",
             None,
             None,
-            out.path()
+            out.path(),
+            false
         ));
     }
 
@@ -1135,12 +1348,153 @@ mod tests {
             "Anaconda",
             None,
             tmp.path(),
+            None,
         );
 
         assert!(!ok, "a missing installer binary should fail to spawn");
         assert!(
             !target_dir.exists(),
             "run_exe_installer must not pre-create target_dir"
+        );
+    }
+
+    fn touch(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"x").unwrap();
+    }
+
+    #[test]
+    fn only_elevation_errors_trigger_the_extraction_fallback() {
+        let os = |code| std::io::Error::from_raw_os_error(code);
+        assert!(is_elevation_failure(&os(740)), "elevation required");
+        assert!(is_elevation_failure(&os(5)), "access denied");
+        assert!(is_elevation_failure(&os(1223)), "prompt dismissed");
+        assert!(!is_elevation_failure(&os(2)), "file not found is not UAC");
+        assert!(!is_elevation_failure(&std::io::Error::other("x")));
+    }
+
+    /// electron-builder NSIS (Obsidian, Orca, Paper): the app is the nested
+    /// `app-64.7z`, and the installer's own scaffolding is left behind.
+    #[test]
+    fn an_electron_installer_yields_its_nested_app_archive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let scratch = tmp.path().join("scratch");
+        touch(&scratch.join("$PLUGINSDIR/app-64.7z"));
+        touch(&scratch.join("$PLUGINSDIR/app-32.7z"));
+        touch(&scratch.join("$R0/Uninstall App.exe"));
+        let target = tmp.path().join("app");
+
+        let unpacked = std::cell::RefCell::new(Vec::new());
+        let ok = place_installer_payload(&scratch, &target, |archive, dest| {
+            unpacked.borrow_mut().push(archive.to_path_buf());
+            touch(&dest.join("App.exe"));
+            true
+        });
+
+        assert!(ok);
+        assert_eq!(
+            *unpacked.borrow(),
+            vec![scratch.join("$PLUGINSDIR/app-64.7z")],
+            "exactly the x64 payload is unpacked"
+        );
+        assert!(target.join("App.exe").is_file());
+        assert!(!target.join("Uninstall App.exe").exists());
+    }
+
+    /// Zen: a 7z self-extractor whose app lives under `core\`.
+    #[test]
+    fn a_core_directory_installer_yields_the_core_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let scratch = tmp.path().join("scratch");
+        touch(&scratch.join("core/zen.exe"));
+        touch(&scratch.join("core/browser/omni.ja"));
+        touch(&scratch.join("setup.exe"));
+        let target = tmp.path().join("zen");
+
+        assert!(place_installer_payload(&scratch, &target, |_, _| false));
+        assert!(target.join("zen.exe").is_file());
+        assert!(target.join("browser/omni.ja").is_file());
+        assert!(
+            !target.join("setup.exe").exists(),
+            "setup stub stays behind"
+        );
+    }
+
+    #[test]
+    fn a_plain_nsis_installer_keeps_files_but_not_its_scaffolding() {
+        let tmp = tempfile::tempdir().unwrap();
+        let scratch = tmp.path().join("scratch");
+        touch(&scratch.join("tool.exe"));
+        touch(&scratch.join("lib/tool.dll"));
+        touch(&scratch.join("$PLUGINSDIR/System.dll"));
+        touch(&scratch.join("$R0/Uninstall.exe"));
+        touch(&scratch.join("[NSIS].nsi"));
+        let target = tmp.path().join("tool");
+
+        assert!(place_installer_payload(&scratch, &target, |_, _| false));
+        assert!(target.join("tool.exe").is_file());
+        assert!(target.join("lib/tool.dll").is_file());
+        assert!(!target.join("$PLUGINSDIR").exists());
+        assert!(!target.join("$R0").exists());
+        assert!(!target.join("[NSIS].nsi").exists());
+    }
+
+    /// Unpacking something with no executable in it is a failure, not an
+    /// install of an empty shell.
+    #[test]
+    fn a_payload_with_no_executable_is_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let scratch = tmp.path().join("scratch");
+        touch(&scratch.join("readme.txt"));
+        touch(&scratch.join("$PLUGINSDIR/System.dll"));
+        let target = tmp.path().join("empty");
+
+        assert!(!place_installer_payload(&scratch, &target, |_, _| false));
+    }
+
+    /// Against a real installer, for when touching the layout rules. Run with
+    /// `NANER_TEST_7Z=<7z.exe> NANER_TEST_INSTALLER=<setup.exe> NANER_TEST_EXPECT=<app.exe>
+    /// cargo test -p naner-core live_installer_payload -- --ignored`.
+    #[test]
+    #[ignore = "needs a real installer and 7-Zip"]
+    fn live_installer_payload_is_extracted() {
+        let (Some(seven_zip), Some(installer), Some(expect)) = (
+            std::env::var_os("NANER_TEST_7Z"),
+            std::env::var_os("NANER_TEST_INSTALLER"),
+            std::env::var_os("NANER_TEST_EXPECT"),
+        ) else {
+            panic!("set NANER_TEST_7Z, NANER_TEST_INSTALLER and NANER_TEST_EXPECT");
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("vendor/app");
+
+        assert!(extract_installer_payload(
+            Path::new(&installer),
+            &target,
+            Path::new(&seven_zip)
+        ));
+        assert!(
+            target.join(&expect).is_file(),
+            "expected {} at the top of the vendor folder",
+            expect.to_string_lossy()
+        );
+        assert!(!target.join("$PLUGINSDIR").exists());
+    }
+
+    #[test]
+    fn a_failed_extraction_leaves_nothing_behind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("vendor/app");
+        touch(&target.join("partial-from-the-installer.tmp"));
+        let missing_7z = tmp.path().join("no-7z.exe");
+        let installer = tmp.path().join("setup.exe");
+        touch(&installer);
+
+        assert!(!extract_installer_payload(&installer, &target, &missing_7z));
+        assert!(!target.exists());
+        assert!(
+            !tmp.path().join("vendor/.app.installer-extract").exists(),
+            "the scratch directory is cleaned up"
         );
     }
 }

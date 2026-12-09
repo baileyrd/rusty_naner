@@ -8,6 +8,7 @@
       "pip"
     ],
     "extractDir": "anaconda",
+    "extractOnElevation": false,
     "enabled": true,
     "required": false,
     "dependencies": [],

@@ -83,6 +83,11 @@
           "type": "string",
           "description": "installType 'binary' only: the file name the verified download is placed under in the vendor directory"
         },
+        "extractOnElevation": {
+          "type": "boolean",
+          "default": true,
+          "description": "installType 'installer' only: if the installer cannot run because it needs administrator rights, unpack its files with 7-Zip into the vendor folder instead. Set false for an installer whose output only works when it ran itself."
+        },
         "checksum": {
           "type": "object",
           "description": "Pin this artifact to a known digest. Takes precedence over any digest a resolver discovers upstream.",

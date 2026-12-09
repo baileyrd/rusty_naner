@@ -1,4 +1,13 @@
 ## [Unreleased]
+### Added
+- When an `.exe` installer cannot run because it needs administrator rights
+  (UAC), naner now unpacks its application files into the vendor folder with
+  7-Zip instead of failing. Works for electron-builder NSIS installers
+  (Obsidian, Orca, Paper, Antigravity) and Zen's 7z installer; Inno Setup
+  installers (Zed, TickTick, HiFile) still need an elevated install. Nothing is
+  registered, so there are no shortcuts or uninstall entries. A vendor opts out
+  with `"extractOnElevation": false` (Anaconda does: its install bakes the
+  prefix into the tree, so unpacking it would produce a broken one).
 ### Fixed
 - `upgrade-vendors` no longer deletes the installed vendor before the
   replacement is downloaded and verified. A failed download or checksum used to
