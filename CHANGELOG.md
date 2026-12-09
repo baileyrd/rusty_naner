@@ -1,4 +1,13 @@
 ## [Unreleased]
+### Fixed
+- `upgrade-vendors` no longer deletes the installed vendor before the
+  replacement is downloaded and verified. A failed download or checksum used to
+  leave nothing installed; the old tree now stays until the very last step and
+  is restored if that fails.
+- A `checksum` in a vendor's config only applies to the release it was pinned
+  for. For a newer resolved release it is skipped (with a warning) in favour of
+  the upstream digest, instead of failing every install until `refresh-pins`
+  was run.
 ### Added
 - `AntigravityCli` vendor: Google's `agy` CLI, a single binary pinned to a
   checksum-verified release. It self-updates after install.

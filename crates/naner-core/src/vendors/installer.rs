@@ -669,15 +669,15 @@ impl<'a> UnifiedVendorInstaller<'a> {
                 logger::info(&format!("Updating {}{suffix}...", vendor.name));
                 logger::info("  Extracting over-top; your settings are kept");
             } else {
+                // The old tree stays until the replacement has been downloaded
+                // and verified: the install below moves it aside only at the
+                // last step and puts it back if that step fails. Deleting it
+                // first meant a failed download or checksum left no vendor at
+                // all -- Zed and Zen were wiped that way.
                 logger::info(&format!(
-                    "Removing existing {} installation{suffix}...",
+                    "Replacing existing {} installation{suffix} once the new one is verified...",
                     vendor.name
                 ));
-                if let Err(e) = std::fs::remove_dir_all(&target_dir) {
-                    logger::warning(&format!("Failed to remove existing installation: {e}"));
-                    explain_in_use(&e, &vendor.name, &target_dir);
-                    return false;
-                }
             }
         }
 
@@ -1454,6 +1454,24 @@ impl<'a> UnifiedVendorInstaller<'a> {
         vendor: &VendorDefinition,
         download: &VendorDownloadInfo,
     ) -> bool {
+        if vendor
+            .checksum
+            .as_ref()
+            .is_some_and(|c| !c.value.is_empty())
+            && !config_checksum_applies(vendor, download)
+        {
+            logger::warning(&format!(
+                "    The checksum in config is for the pinned {}, not the {} resolved; \
+                 {}",
+                vendor.fallback_version.as_deref().unwrap_or("release"),
+                download.version.as_deref().unwrap_or("latest release"),
+                if download.checksum.is_some() {
+                    "using the upstream digest"
+                } else {
+                    "upstream publishes no digest, so this install is unverified"
+                }
+            ));
+        }
         let Some(info) = resolved_checksum(vendor, download) else {
             logger::debug("    No checksum provided, skipping verification", false);
             return true;
@@ -1549,8 +1567,42 @@ fn resolved_checksum(
         .checksum
         .clone()
         .filter(|c| !c.value.is_empty())
+        .filter(|_| config_checksum_applies(vendor, download))
         .or_else(|| download.checksum.clone())
         .filter(|c| !c.value.is_empty())
+}
+
+/// Whether the `checksum` in a vendor's config describes `download`.
+///
+/// The config checksum is written next to the `fallback` pin (by
+/// `refresh-pins`), so it is the digest of *that* artifact. A source that
+/// resolves the latest release at install time then usually serves a newer
+/// artifact, which the pinned digest can only reject -- every upstream release
+/// broke the vendor until the pin was refreshed. For such a download the pin
+/// does not apply and the upstream digest, if any, is used instead.
+///
+/// It still applies when the download *is* the pinned artifact, for a static
+/// URL (the pin is the install), and for a vendor with no fallback at all: an
+/// operator's own checksum on a dynamic source has nothing to be stale
+/// against, so it keeps its "outranks upstream" meaning.
+fn config_checksum_applies(vendor: &VendorDefinition, download: &VendorDownloadInfo) -> bool {
+    if vendor.source_type == VendorSourceType::StaticUrl {
+        return true;
+    }
+    if vendor.fallback_version.is_none() && vendor.fallback_url.is_none() {
+        return true;
+    }
+    let normalise = |v: &str| v.trim().trim_start_matches(['v', 'V']).to_ascii_lowercase();
+    match (
+        download.version.as_deref(),
+        vendor.fallback_version.as_deref(),
+    ) {
+        (Some(resolved), Some(pinned)) => normalise(resolved) == normalise(pinned),
+        _ => vendor
+            .fallback_url
+            .as_deref()
+            .is_some_and(|url| url.eq_ignore_ascii_case(&download.url)),
+    }
 }
 
 /// Wrap an upstream-published hex digest as a *required* checksum.
@@ -2526,6 +2578,65 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::io::Write;
+
+    #[test]
+    fn a_config_checksum_for_the_pinned_release_does_not_apply_to_a_newer_one() {
+        let pinned_value = "a".repeat(64);
+        let upstream_value = "b".repeat(64);
+        let vendor = VendorDefinition {
+            source_type: VendorSourceType::GitHub,
+            checksum: Some(checksum::ChecksumInfo {
+                algorithm: "SHA256".into(),
+                value: pinned_value.clone(),
+                required: true,
+            }),
+            fallback_version: Some("v1.0.0".into()),
+            fallback_url: Some("https://x.example/app-1.0.0.exe".into()),
+            ..Default::default()
+        };
+        let download = |version: &str, digest: Option<&str>| VendorDownloadInfo {
+            url: format!("https://x.example/app-{version}.exe"),
+            file_name: format!("app-{version}.exe"),
+            version: Some(version.into()),
+            checksum: upstream_digest(digest),
+        };
+
+        // A newer release: the pin is stale, the upstream digest is used.
+        let newer = download("v1.1.0", Some(&upstream_value));
+        assert_eq!(
+            resolved_checksum(&vendor, &newer).unwrap().value,
+            upstream_value
+        );
+        // ...and with no upstream digest there is nothing to verify against.
+        assert!(resolved_checksum(&vendor, &download("v1.1.0", None)).is_none());
+
+        // The pinned release itself (however the `v` is spelled) keeps the pin.
+        let same = download("1.0.0", Some(&upstream_value));
+        assert_eq!(
+            resolved_checksum(&vendor, &same).unwrap().value,
+            pinned_value
+        );
+
+        // A static URL *is* the pin; a vendor with no fallback has nothing to
+        // be stale against. Both keep it for any download.
+        let static_vendor = VendorDefinition {
+            source_type: VendorSourceType::StaticUrl,
+            ..vendor.clone()
+        };
+        assert_eq!(
+            resolved_checksum(&static_vendor, &newer).unwrap().value,
+            pinned_value
+        );
+        let no_fallback = VendorDefinition {
+            fallback_version: None,
+            fallback_url: None,
+            ..vendor
+        };
+        assert_eq!(
+            resolved_checksum(&no_fallback, &newer).unwrap().value,
+            pinned_value
+        );
+    }
 
     #[test]
     fn npm_and_pip_resolution_read_the_registry_latest() {
@@ -3780,6 +3891,96 @@ mod tests {
             std::fs::read_to_string(target.join(".vendor-version")).unwrap(),
             "7.4.6"
         );
+    }
+
+    /// An upgrade whose download fails verification must leave the installed
+    /// vendor exactly as it was. It used to delete the old tree first, so a
+    /// bad checksum left nothing installed.
+    #[test]
+    fn a_failed_upgrade_leaves_the_installed_vendor_in_place() {
+        let root = tempfile::tempdir().unwrap();
+        let target = root.path().join("vendor/powershell");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("pwsh.exe"), "old").unwrap();
+        std::fs::write(target.join(".vendor-version"), "7.0.0").unwrap();
+
+        let mut vendor = github_vendor();
+        vendor.checksum_source = Some(ChecksumSource::Sidecar {
+            suffix: ".sha256".into(),
+        });
+        let mut http = StubHttp::default();
+        http.text.insert(
+            "https://api.github.com/repos/PowerShell/PowerShell/releases/latest".into(),
+            (200, RELEASE_JSON.into()),
+        );
+        http.text.insert(
+            "https://gh.example/PowerShell-7.5.0-win-x64.zip.sha256".into(),
+            (200, "0".repeat(64)),
+        );
+        http.files.insert(
+            "https://gh.example/PowerShell-7.5.0-win-x64.zip".into(),
+            zip_bytes("pwsh.exe", b"new"),
+        );
+
+        let installer = UnifiedVendorInstaller::new(root.path(), vec![vendor], &http);
+        assert!(!installer.upgrade_vendor("PowerShell"));
+
+        assert_eq!(
+            std::fs::read_to_string(target.join("pwsh.exe")).unwrap(),
+            "old"
+        );
+        assert_eq!(
+            std::fs::read_to_string(target.join(".vendor-version")).unwrap(),
+            "7.0.0"
+        );
+    }
+
+    fn release_json_with_digest(tag: &str, digest: &str) -> String {
+        let bare = tag.trim_start_matches('v');
+        format!(
+            r#"{{
+                "tag_name": "{tag}",
+                "assets": [
+                    {{ "name": "PowerShell-{bare}-win-x64.zip",
+                       "browser_download_url": "https://gh.example/PowerShell-{bare}-win-x64.zip",
+                       "digest": "sha256:{digest}" }}
+                ]
+            }}"#
+        )
+    }
+
+    fn install_with_config_checksum(tag: &str) -> bool {
+        let root = tempfile::tempdir().unwrap();
+        let mut vendor = github_vendor(); // fallback pin: 7.4.6
+        vendor.checksum = Some(checksum::ChecksumInfo {
+            algorithm: "SHA256".into(),
+            value: "a".repeat(64),
+            required: true,
+        });
+        let mut http = StubHttp::default();
+        http.text.insert(
+            "https://api.github.com/repos/PowerShell/PowerShell/releases/latest".into(),
+            (200, release_json_with_digest(tag, &sha256_of_payload())),
+        );
+        let bare = tag.trim_start_matches('v');
+        http.files.insert(
+            format!("https://gh.example/PowerShell-{bare}-win-x64.zip"),
+            zip_bytes("pwsh.exe", b"fake"),
+        );
+        let installer = UnifiedVendorInstaller::new(root.path(), vec![vendor], &http);
+        installer.install_vendor("PowerShell")
+    }
+
+    #[test]
+    fn a_stale_config_checksum_does_not_block_a_newer_release() {
+        // The config checksum belongs to the 7.4.6 pin; 7.5.0 is verified
+        // against the digest its release publishes.
+        assert!(install_with_config_checksum("v7.5.0"));
+    }
+
+    #[test]
+    fn a_config_checksum_still_blocks_the_release_it_was_pinned_for() {
+        assert!(!install_with_config_checksum("v7.4.6"));
     }
 
     #[test]
