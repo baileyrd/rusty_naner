@@ -8,10 +8,10 @@
     "dependencies": [],
     "releaseSource": {
       "type": "static",
-      "url": "https://www.hifile.app/files/HiFile-0.9.16.0.exe",
-      "version": "0.9.16.0",
-      "fileName": "HiFile-0.9.16.0.exe",
-      "size": "~17"
+      "url": "https://www.hifile.app/files/HiFile-0.10.1.0.exe",
+      "version": "0.10.1.0",
+      "fileName": "HiFile-0.10.1.0.exe",
+      "size": "~19"
     },
     "installType": "installer",
     "installerArgs": [

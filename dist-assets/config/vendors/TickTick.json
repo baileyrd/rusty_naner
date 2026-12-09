@@ -8,14 +8,14 @@
     "dependencies": [],
     "releaseSource": {
       "type": "static",
-      "url": "https://download.ticktick.app/download/win64/tick_win_setup_release_x64_8250.exe",
-      "version": "8250",
-      "fileName": "tick_win_setup_release_x64_8250.exe",
+      "url": "https://download.ticktick.app/download/win64/tick_win_setup_release_x64_8270.exe",
+      "version": "8270",
+      "fileName": "tick_win_setup_release_x64_8270.exe",
       "size": "~24"
     },
     "checksum": {
       "algorithm": "SHA256",
-      "value": "5db85f11176da76755f7cd3cbe361e5b4381bf589095d5159a41f3a42bf45b2a",
+      "value": "2dd3fe0080b645bfed4f4862ed687e611b994fae096e632e78eacd68e8399df4",
       "required": true
     },
     "installType": "installer",
