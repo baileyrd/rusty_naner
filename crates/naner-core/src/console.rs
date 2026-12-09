@@ -32,6 +32,10 @@
 //! exposed stdin never being reopened (`Y`/Enter at the interactive prompt
 //! had no effect, no error, in the relaunched console).
 
+/// Environment marker the relaunch in `bootstrap.rs` sets on its child: that
+/// process must run on a console of its own, never the parent shell's.
+pub const OWN_CONSOLE_ENV: &str = "NANER_OWN_CONSOLE";
+
 /// How this process ended up with (or without) a console.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConsoleState {
@@ -383,7 +387,20 @@ mod imp {
         // SAFETY: AttachConsole/AllocConsole have no preconditions; failure
         // is reported via the return value and handled here.
         let state = unsafe {
-            if AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
+            // The relaunched prompt child (`NANER_OWN_CONSOLE`) must end up on
+            // a console of its own. It is a GUI-subsystem exe, so
+            // `CREATE_NEW_CONSOLE` gave it none -- and attaching to its
+            // parent would join the parent's console, the very shell it was
+            // relaunched to get away from (keystrokes race with the shell's
+            // line editor). Drop whatever it has and allocate a fresh one.
+            if std::env::var_os(super::OWN_CONSOLE_ENV).is_some() {
+                FreeConsole();
+                if AllocConsole() != 0 {
+                    ConsoleState::Allocated
+                } else {
+                    return ConsoleState::Inherited;
+                }
+            } else if AttachConsole(ATTACH_PARENT_PROCESS) != 0 {
                 ConsoleState::Attached
             } else if AllocConsole() != 0 {
                 ConsoleState::Allocated
@@ -392,6 +409,16 @@ mod imp {
             }
         };
 
+        // The relaunched prompt child is handed its parent's std handles
+        // (`Command::spawn` inherits them), and those point at the *shell's*
+        // console. `reopen_conout` below keeps a handle that is already
+        // present, so without this the prompt text printed into the shell's
+        // window while the read waited on the child's own, unseen console:
+        // keystrokes went to PowerShell, which answered "k: not recognized".
+        // Replace all three with the new console's own.
+        if std::env::var_os(super::OWN_CONSOLE_ENV).is_some() {
+            refresh_std_handles();
+        }
         reopen_conout(STD_OUTPUT_HANDLE);
         reopen_conout(STD_ERROR_HANDLE);
         // The one std handle `reopen_conout` never covered. A

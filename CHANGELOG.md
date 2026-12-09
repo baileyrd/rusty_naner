@@ -1,4 +1,9 @@
 ## [Unreleased]
+### Fixed
+- The prompts `upgrade-vendors` and `update` open in a console of their own
+  now really use it. The relaunched process was handed its parent's std
+  handles, so the prompt printed into the shell's window while the read waited
+  on a console nobody was looking at -- typing `k` went to PowerShell.
 ### Added
 - When an `.exe` installer cannot run because it needs administrator rights
   (UAC), naner now unpacks its application files into the vendor folder with
