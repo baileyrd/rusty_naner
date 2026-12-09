@@ -1,6 +1,13 @@
 ## [Unreleased]
+### Added
+- `AntigravityCli` vendor: Google's `agy` CLI, a single binary pinned to a
+  checksum-verified release. It self-updates after install.
+
 ### Changed
 - Refreshed vendor fallback pins to the latest upstream releases.
+- Bumped the fixed-URL pins that `refresh-pins` cannot resolve: Antigravity
+  (2.39.0), HiFile (0.10.1.0), Paper (0.5.19) and TickTick (8.2.7.0). Hister's
+  checksum URL now matches its pinned release.
 
 ### Fixed
 - The Node.js resolver no longer treats a pre-release (such as

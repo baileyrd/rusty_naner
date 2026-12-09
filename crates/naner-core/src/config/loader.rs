@@ -406,7 +406,7 @@ mod vendor_merge_tests {
     /// real shipped vendor directory, so a priority typo fails here.
     #[test]
     fn the_shipped_config_reproduces_the_original_path_order() {
-        const EXPECTED: [&str; 35] = [
+        const EXPECTED: [&str; 36] = [
             "bin",
             "home/.npm-global",
             "home/.bun/bin",
@@ -432,6 +432,7 @@ mod vendor_merge_tests {
             "vendor/bun",
             "vendor/gh/bin",
             "vendor/hister",
+            "vendor/agy",
             "vendor/git/cmd",
             "vendor/git/mingw64/bin",
             "vendor/git/usr/bin",

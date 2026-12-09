@@ -8,14 +8,14 @@
     "dependencies": [],
     "releaseSource": {
       "type": "static",
-      "url": "https://download.todesktop.com/2601167vjw8xe/Paper%20Setup%200.5.18%20-%20Build%20261031pthw9s82w-x64.exe",
-      "version": "0.5.18",
-      "fileName": "Paper Setup 0.5.18 - Build 261031pthw9s82w-x64.exe",
+      "url": "https://download.todesktop.com/2601167vjw8xe/Paper%20Setup%200.5.19%20-%20Build%20261113wtgdq1unn-x64.exe",
+      "version": "0.5.19",
+      "fileName": "Paper Setup 0.5.19 - Build 261113wtgdq1unn-x64.exe",
       "size": "~130"
     },
     "checksum": {
       "algorithm": "SHA256",
-      "value": "ff645c09854ee2607795ecc05d9cbf92f23fdb6781991e02cc50c4f2e967f36c",
+      "value": "25904d71673bfc7b00a908a03fadc7e07d7e6afabf05227b0882c988b7d26de9",
       "required": true
     },
     "installType": "installer",
