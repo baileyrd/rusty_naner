@@ -344,7 +344,7 @@ fn prompt_yes(question: &str) -> bool {
 /// Marker the re-exec sets so the child knows its console window is its own
 /// -- it should pause before exit exactly as if it had allocated one, and it
 /// must never re-exec again.
-const OWN_CONSOLE_ENV: &str = "NANER_OWN_CONSOLE";
+const OWN_CONSOLE_ENV: &str = console::OWN_CONSOLE_ENV;
 
 /// The #81 keystroke race, closed in code instead of documentation: neither
 /// `cmd.exe` nor PowerShell waits for a GUI-subsystem process, so a prompt
