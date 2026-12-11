@@ -3,6 +3,13 @@
 Rust migration of [naner](https://github.com/baileyrd/naner), the portable terminal
 environment launcher for Windows.
 
+## Capabilities
+
+- `terminal-launcher`: Portable terminal environment launcher for Windows in a single executable
+- `vendor-tools`: Installs, updates and pins developer tools with download verification
+- `environment-doctor`: Health checks and repair for the installed environment
+- `self-update`: Updates itself from verified releases
+
 ## Installation
 
 `rusty_naner` ships as a single self-bootstrapping executable — there is no
